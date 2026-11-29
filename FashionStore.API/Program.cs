@@ -20,8 +20,32 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Serilog.Events;
 using Microsoft.AspNetCore.Authorization;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Serilog.Sinks.OpenTelemetry;
 
 var builder = WebApplication.CreateBuilder(args);
+const string telemetryServiceName = "fashion-store-api";
+var betterStackEndpoint = builder.Configuration["BetterStack:Endpoint"];
+var betterStackSourceToken = builder.Configuration["BetterStack:SourceToken"];
+
+if (string.IsNullOrWhiteSpace(betterStackEndpoint))
+{
+    throw new InvalidOperationException("BetterStack:Endpoint must be configured with the Better Stack OTLP ingesting host.");
+}
+
+if (string.IsNullOrWhiteSpace(betterStackSourceToken))
+{
+    throw new InvalidOperationException("BetterStack:SourceToken must be configured for OpenTelemetry export.");
+}
+
+var betterStackBaseEndpoint = new Uri(betterStackEndpoint.TrimEnd('/') + "/");
+var logsOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/logs");
+var metricsOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/metrics");
+var tracesOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/traces");
+var otlpHeaders = $"Authorization=Bearer {betterStackSourceToken}";
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
 var vercelEnvironment = Environment.GetEnvironmentVariable("VERCEL");
@@ -51,16 +75,49 @@ builder.Host.UseSerilog((context, services, configuration) =>
         configuration.ReadFrom.Configuration(context.Configuration);
     }
 
-    var betterStackSourceToken = context.Configuration["BetterStack:SourceToken"];
-    var betterStackEndpoint = context.Configuration["BetterStack:Endpoint"];
-    if (!string.IsNullOrWhiteSpace(betterStackSourceToken) &&
-        !string.IsNullOrWhiteSpace(betterStackEndpoint))
+    configuration.WriteTo.OpenTelemetry(options =>
     {
-        configuration.WriteTo.BetterStack(
-            sourceToken: betterStackSourceToken,
-            betterStackEndpoint: betterStackEndpoint);
-    }
+        options.Endpoint = logsOtlpEndpoint.ToString();
+        options.Protocol = OtlpProtocol.HttpProtobuf;
+        options.Headers = new Dictionary<string, string>
+        {
+            ["Authorization"] = $"Bearer {betterStackSourceToken}"
+        };
+        options.OnBeginSuppressInstrumentation = OpenTelemetry.SuppressInstrumentationScope.Begin;
+        options.ResourceAttributes = new Dictionary<string, object>
+        {
+            ["service.name"] = telemetryServiceName,
+            ["service.namespace"] = "fashion-store",
+            ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
+        };
+    });
 });
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource
+        .AddService(
+            serviceName: telemetryServiceName,
+            serviceVersion: typeof(Program).Assembly.GetName().Version?.ToString()))
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddEntityFrameworkCoreInstrumentation()
+        .AddOtlpExporter(options =>
+        {
+            options.Endpoint = tracesOtlpEndpoint;
+            options.Protocol = OtlpExportProtocol.HttpProtobuf;
+            options.Headers = otlpHeaders;
+        }))
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddOtlpExporter(options =>
+        {
+            options.Endpoint = metricsOtlpEndpoint;
+            options.Protocol = OtlpExportProtocol.HttpProtobuf;
+            options.Headers = otlpHeaders;
+        }));
 
 builder.Services
     .AddControllers(options => options.Filters.Add<ActionLoggingFilter>())
