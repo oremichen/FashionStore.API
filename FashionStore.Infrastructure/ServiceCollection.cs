@@ -59,7 +59,7 @@ namespace FashionStore.Infrastructure
                 .BindConfiguration(Payments.PaystackSettings.SectionName)
                 .ValidateDataAnnotations()
                 .ValidateOnStart();
-            services.AddHttpClient<FashionStore.Domain.Abstractions.Payments.IPaystackClient,
+            services.AddScoped<FashionStore.Domain.Abstractions.Payments.IPaystackClient,
                 Payments.PaystackClient>();
             services.AddScoped<Payments.PaystackPaymentGateway>();
             services.AddScoped<FashionStore.Domain.Abstractions.Payments.IPaymentGatewayFactory,

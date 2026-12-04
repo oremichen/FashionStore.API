@@ -5,26 +5,25 @@ namespace FashionStore.Infrastructure.Payments;
 
 public sealed class PaystackClient : IPaystackClient
 {
+    public const string HttpClientName = "Paystack";
     private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-    private readonly HttpClient _httpClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly PaystackSettings _settings;
     private readonly ILogger<PaystackClient> _logger;
 
-    public PaystackClient(HttpClient httpClient, IOptions<PaystackSettings> settings, ILogger<PaystackClient> logger)
+    public PaystackClient(IHttpClientFactory httpClientFactory, IOptions<PaystackSettings> settings, ILogger<PaystackClient> logger)
     {
-        _httpClient = httpClient;
+        _httpClientFactory = httpClientFactory;
         _settings = settings.Value;
         _logger = logger;
-        _httpClient.BaseAddress = new Uri(_settings.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute);
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.SecretKey);
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
     public async Task<PaystackInitializeResult> InitializeAsync(PaystackInitializeCommand command, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Initializing Paystack transaction {Reference} for {Amount} kobo.", command.Reference, command.Amount);
         var request = new InitializeRequest(command.Email, command.Amount.ToString(CultureInfo.InvariantCulture), command.Reference, command.CallbackUrl);
-        using var response = await _httpClient.PostAsJsonAsync("transaction/initialize", request, JsonOptions, cancellationToken);
+        var httpClient = _httpClientFactory.CreateClient(HttpClientName);
+        using var response = await httpClient.PostAsJsonAsync("transaction/initialize", request, JsonOptions, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
@@ -47,11 +46,12 @@ public sealed class PaystackClient : IPaystackClient
     public async Task<PaystackVerificationResult> VerifyAsync(string reference, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Verifying Paystack transaction {Reference}.", reference);
-        using var response = await _httpClient.GetAsync("transaction/verify/" + Uri.EscapeDataString(reference), cancellationToken);
+        var httpClient = _httpClientFactory.CreateClient(HttpClientName);
+        using var response = await httpClient.GetAsync("transaction/verify/" + Uri.EscapeDataString(reference), cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Paystack verification failed for {Reference}. HTTP status {StatusCode}.",
+            _logger.LogError("Paystack verification failed for {Reference}. HTTP status {StatusCode}.",
                 reference, (int)response.StatusCode);
             throw new HttpRequestException("Paystack could not verify the transaction.");
         }

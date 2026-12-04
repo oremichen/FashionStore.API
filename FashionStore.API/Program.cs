@@ -1,4 +1,5 @@
 using System.Text;
+using System.Net.Http.Headers;
 using FashionStore.API.Middleware;
 using FashionStore.Domain.Entities;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -9,6 +10,7 @@ using Microsoft.OpenApi.Models;
 using FashionStore.Infrastructure.Data;
 using FashionStore.Infrastructure.Seed;
 using FashionStore.Infrastructure;
+using FashionStore.Infrastructure.Payments;
 using Serilog;
 using System.IdentityModel.Tokens.Jwt;
 using FashionStore.Shared.Constants;
@@ -48,6 +50,15 @@ var tracesOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/traces");
 var otlpHeaders = $"Authorization=Bearer {betterStackSourceToken}";
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
+var paystackSettings = new PaystackSettings();
+builder.Configuration.GetSection(PaystackSettings.SectionName).Bind(paystackSettings);
+
+builder.Services.AddHttpClient(PaystackClient.HttpClientName, client =>
+{
+    client.BaseAddress = new Uri(paystackSettings.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute);
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", paystackSettings.SecretKey);
+    client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+});
 var vercelEnvironment = Environment.GetEnvironmentVariable("VERCEL");
 var isVercel = string.Equals(vercelEnvironment, "1", StringComparison.OrdinalIgnoreCase)
     || string.Equals(vercelEnvironment, "true", StringComparison.OrdinalIgnoreCase);
