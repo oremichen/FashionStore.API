@@ -4,9 +4,10 @@ using FashionStore.API.Features.Products.CreateProduct;
 using FashionStore.API.Features.Products.GetProducts;
 using FashionStore.API.Features.Products.GetStorefront;
 using FashionStore.API.Features.Products.UpdateProduct;
+using FashionStore.API.Features.Products.Shared;
 
 namespace FashionStore.API.Features.Products.UpdateProduct;
-public class UpdateProductService(IProductRepository repository, IImageProcessor imageProcessor, ICloudinaryImageService cloudinary, ILogger<UpdateProductService> logger) : IUpdateProductService
+public class UpdateProductService(IProductRepository repository, IImageProcessor imageProcessor, ICloudinaryImageService cloudinary, IProductActivityService productActivityService, ILogger<UpdateProductService> logger) : IUpdateProductService
 {
     private static readonly (int Width, int Height)[] ProductImageSizes = [(240, 300), (600, 750), (1200, 1500)];
     private static readonly string[] Statuses = ["draft", "active", "inactive", "archived"];
@@ -27,9 +28,12 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
         var product = await repository.GetByIdAsync(request.ProductId, true, ct);
         if (product is null)
         {
-            logger.LogWarning("Product {ProductId} was not found for update.", request.ProductId);
+            logger.LogInformation("Product {ProductId} was not found for update.", request.ProductId);
             return new ResponseResult<ProductResponse>().Fail("Product was not found.", ResponseCodes.UNABLE_TO_LOCATE_RECORD);
         }
+
+        //activity log -- uncomment when room for data db memory
+        //var oldValues = ProductActivityService.CreateSnapshot(product);
 
         var validation = await ValidateReferencesAsync(request.CategoryId, request.BrandId, request.TypeId, request.Slug, request.ProductId, ct);
         if (validation is not null)
@@ -65,6 +69,10 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
                 : request.ProductVariants.Select(x => (x.SizeId, x.Price, x.Quantity)).ToArray();
             await repository.SetVariantsAsync(product.Id, variants, ct);
             var saved = await repository.GetByIdAsync(product.Id, false, ct) ?? product;
+
+            //activity log -- uncomment when room for data db memory
+            //await productActivityService.RecordUpdatedAsync(saved, oldValues, ct);
+
             logger.LogInformation("Updated product {ProductId}.", product.Id);
             return new ResponseResult<ProductResponse>().Success(Map(saved, 5), "Product updated successfully.");
         }

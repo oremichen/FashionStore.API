@@ -4,9 +4,10 @@ using FashionStore.API.Features.Products.CreateProduct;
 using FashionStore.API.Features.Products.GetProducts;
 using FashionStore.API.Features.Products.GetStorefront;
 using FashionStore.API.Features.Products.UpdateProduct;
+using FashionStore.API.Features.Products.Shared;
 
 namespace FashionStore.API.Features.Products.CreateProduct;
-public class CreateProductService(IProductRepository repository, IImageProcessor imageProcessor, ICloudinaryImageService cloudinary, ILogger<CreateProductService> logger) : ICreateProductService
+public class CreateProductService(IProductRepository repository, IImageProcessor imageProcessor, ICloudinaryImageService cloudinary, IProductActivityService productActivityService, ILogger<CreateProductService> logger) : ICreateProductService
 {
     private static readonly (int Width, int Height)[] ProductImageSizes = [(240, 300), (600, 750), (1200, 1500)];
     private static readonly string[] Statuses = ["draft", "active", "inactive", "archived"];
@@ -59,6 +60,10 @@ public class CreateProductService(IProductRepository repository, IImageProcessor
                 : request.ProductVariants.Select(x => (x.SizeId, x.Price, x.Quantity)).ToArray();
             await repository.SetVariantsAsync(product.Id, variants, ct);
             var saved = await repository.GetByIdAsync(product.Id, false, ct) ?? product;
+
+            //activity log -- uncomment when room for data db memory
+            //await productActivityService.RecordCreatedAsync(saved, ct);
+
             logger.LogInformation("Created product {ProductId}.", product.Id);
             return new ResponseResult<ProductResponse>().Success(Map(saved, 5), "Product created successfully.").SetStatusCode(ResponseCodes.CREATED);
         }
