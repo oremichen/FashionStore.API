@@ -44,6 +44,7 @@ namespace FashionStore.Infrastructure.Data
         public DbSet<DeliveryZoneLocation> DeliveryZoneLocations { get; set; }
         public DbSet<DeliveryMethod> DeliveryMethods { get; set; }
         public DbSet<DeliveryRate> DeliveryRates { get; set; }
+        public DbSet<Activity> Activities { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

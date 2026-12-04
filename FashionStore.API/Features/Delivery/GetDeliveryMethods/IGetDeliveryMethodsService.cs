@@ -4,5 +4,5 @@ namespace FashionStore.API.Features.Delivery.GetDeliveryMethods;
 
 public interface IGetDeliveryMethodsService
 {
-    Task<ResponseResult<IReadOnlyList<DeliveryMethodResponse>>> ExecuteAsync(GetDeliveryMethodsRequest request, CancellationToken cancellationToken);
+    Task<ResponseResult<IReadOnlyList<DeliveryRateMethodResponse>>> ExecuteAsync(GetDeliveryMethodsRequest request, CancellationToken cancellationToken);
 }

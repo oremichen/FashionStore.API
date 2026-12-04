@@ -49,6 +49,8 @@ namespace FashionStore.Infrastructure
                 Repository.DeliveryRepo.DeliveryRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Auth.IAuthSessionRepository,
                 Repository.AuthRepo.AuthSessionRepository>();
+            services.AddScoped<FashionStore.Domain.Abstractions.Activities.IActivityRepository,
+                Repository.ActivityRepo.ActivityRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Delivery.IDeliveryMethodClassifier,
                 Delivery.DeliveryMethodClassifier>();
             services.AddScoped<Delivery.PickupDeliveryStrategy>();

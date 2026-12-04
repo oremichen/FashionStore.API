@@ -11,7 +11,7 @@ public sealed record DeliveryRateResponse(
     int? EstimatedDaysMax, 
     bool IsActive);
 
-public sealed record DeliveryMethodResponse(
+public sealed record DeliveryRateMethodResponse(
     string DeliveryId, 
     string ZoneId, 
     string ZoneName, 
@@ -20,6 +20,11 @@ public sealed record DeliveryMethodResponse(
     long PriceKobo, 
     int? EstimatedDaysMin, 
     int? EstimatedDaysMax);
+
+public sealed record DeliveryMethodResponse(
+    string Id,
+    string Name,
+    bool IsActive);
 
 public sealed record DeliveryZoneResponse(
     string Id,

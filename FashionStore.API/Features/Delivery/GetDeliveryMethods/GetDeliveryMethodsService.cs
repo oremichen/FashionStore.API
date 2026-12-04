@@ -6,20 +6,20 @@ namespace FashionStore.API.Features.Delivery.GetDeliveryMethods;
 
 public sealed class GetDeliveryMethodsService(IDeliveryRepository repository) : IGetDeliveryMethodsService
 {
-    public async Task<ResponseResult<IReadOnlyList<DeliveryMethodResponse>>> ExecuteAsync(GetDeliveryMethodsRequest request, CancellationToken cancellationToken)
+    public async Task<ResponseResult<IReadOnlyList<DeliveryRateMethodResponse>>> ExecuteAsync(GetDeliveryMethodsRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.State))
         {
-            return new ResponseResult<IReadOnlyList<DeliveryMethodResponse>>().Fail("State is required.", ResponseCodes.INVALID_ACTION);
+            return new ResponseResult<IReadOnlyList<DeliveryRateMethodResponse>>().Fail("State is required.", ResponseCodes.INVALID_ACTION);
         }
         
         var rates = await repository.GetActiveRatesForStateAsync(request.State.Trim(), cancellationToken);
         
-        var result = new List<DeliveryMethodResponse>();
+        var result = new List<DeliveryRateMethodResponse>();
        
         foreach (var rate in rates)
         {
-            result.Add(new DeliveryMethodResponse(
+            result.Add(new DeliveryRateMethodResponse(
                 rate.Id, 
                 rate.Zone.Id, 
                 rate.Zone.Name, 
@@ -30,6 +30,6 @@ public sealed class GetDeliveryMethodsService(IDeliveryRepository repository) : 
                 rate.EstimatedDaysMax));
         }
         
-        return new ResponseResult<IReadOnlyList<DeliveryMethodResponse>>().Success(result, "Delivery methods retrieved successfully.");
+        return new ResponseResult<IReadOnlyList<DeliveryRateMethodResponse>>().Success(result, "Delivery methods retrieved successfully.");
     }
 }
