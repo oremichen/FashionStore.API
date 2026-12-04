@@ -58,10 +58,13 @@ public class GetProductByIdService(IProductRepository repository, IImageProcesso
         return new ProductResponse
         {
             Id = product.Id,
+            IsWishlistItem = false,
             CategoryId = product.CategoryId,
             CategoryName = product.Category.Name,
             BrandId = product.BrandId,
             BrandName = product.Brand?.Name,
+            TypeId = product.TypeId,
+            TypeName = product.ProductType?.Name,
             Name = ProductNameFormatter.CapitalizeWords(product.Name),
             Slug = product.Slug,
             Description = product.Description,
@@ -99,10 +102,13 @@ public class GetProductByIdService(IProductRepository repository, IImageProcesso
         return new ProductDetailResponse
         {
             Id = response.Id,
+            IsWishlistItem = response.IsWishlistItem,
             CategoryId = response.CategoryId,
             CategoryName = response.CategoryName,
             BrandId = response.BrandId,
             BrandName = response.BrandName,
+            TypeId = response.TypeId,
+            TypeName = response.TypeName,
             Name = response.Name,
             Slug = response.Slug,
             Description = response.Description,

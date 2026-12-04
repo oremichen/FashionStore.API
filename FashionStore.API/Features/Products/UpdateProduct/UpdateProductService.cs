@@ -17,6 +17,13 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
     public async Task<ResponseResult<ProductResponse>> ExecuteAsync(UpdateProductRequest request, CancellationToken ct)
     {
         logger.LogInformation("Updating product {ProductId}.", request.ProductId);
+        var requiredFieldValidation = ValidateRequiredFields(request);
+        if (requiredFieldValidation is not null)
+        {
+            logger.LogError("Product update validation failed: {ValidationMessage}.", requiredFieldValidation);
+            return new ResponseResult<ProductResponse>().Fail(requiredFieldValidation, ResponseCodes.INVALID_ACTION);
+        }
+
         var product = await repository.GetByIdAsync(request.ProductId, true, ct);
         if (product is null)
         {
@@ -24,7 +31,7 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
             return new ResponseResult<ProductResponse>().Fail("Product was not found.", ResponseCodes.UNABLE_TO_LOCATE_RECORD);
         }
 
-        var validation = await ValidateReferencesAsync(request.CategoryId, request.BrandId, request.Slug, request.ProductId, ct);
+        var validation = await ValidateReferencesAsync(request.CategoryId, request.BrandId, request.TypeId, request.Slug, request.ProductId, ct);
         if (validation is not null)
         {
             logger.LogError("Product {ProductId} update validation failed: {ValidationMessage}.", request.ProductId, validation.Value.Message);
@@ -48,7 +55,7 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
             var minPrice = request.IsMinMaxPrice ? request.MinPrice : null;
             var maxPrice = request.IsMinMaxPrice ? request.MaxPrice : null;
 
-            product.Update(request.CategoryId, request.BrandId, request.Name, request.Slug, request.Description, request.AdditionalInformation, request.ShortDescription, oldPrice, newPrice, request.CurrencyCode, request.AvailabilityCount, request.Weight, request.WeightUnit, request.IsFeatured, request.IsNewArrival, request.IsMinMaxPrice, minPrice, maxPrice);
+            product.Update(request.CategoryId, request.BrandId, request.TypeId, request.Name, request.Slug, request.Description, request.AdditionalInformation, request.ShortDescription, oldPrice, newPrice, request.CurrencyCode, request.AvailabilityCount, request.Weight, request.WeightUnit, request.IsFeatured, request.IsNewArrival, request.IsMinMaxPrice, minPrice, maxPrice);
             product.SetStatus(request.Status);
             product.AddImages(await ProcessImagesAsync(request.ImageRequests, ct));
             await repository.SaveChangesAsync(ct);
@@ -68,6 +75,31 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
         }
     }
 
+    private static string? ValidateRequiredFields(UpdateProductRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.ProductId))
+        {
+            return "ProductId is required.";
+        }
+
+        if (string.IsNullOrWhiteSpace(request.CategoryId))
+        {
+            return "CategoryId is required.";
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return "Name is required.";
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Slug))
+        {
+            return "Slug is required.";
+        }
+
+        return null;
+    }
+
     private static string? ValidatePricing(ProductWriteRequest request)
     {
         if (request.IsOldNewPrice && request.IsMinMaxPrice) return "IsOldNewPrice and IsMinMaxPrice cannot both be true.";
@@ -80,12 +112,14 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
         return null;
     }
 
-    private async Task<(string Message, string Code)?> ValidateReferencesAsync(string categoryId, string? brandId, string slug, string? id, CancellationToken ct)
+    private async Task<(string Message, string Code)?> ValidateReferencesAsync(string categoryId, string? brandId, string? typeId, string slug, string? id, CancellationToken ct)
     {
         if (!await repository.CategoryExistsAsync(categoryId, ct))
             return ("The selected category does not exist.", ResponseCodes.INVALID_REFERENCE_PROVIDED);
         if (!string.IsNullOrWhiteSpace(brandId) && !await repository.BrandExistsAsync(brandId, ct))
             return ("The selected brand does not exist.", ResponseCodes.INVALID_REFERENCE_PROVIDED);
+        if (!string.IsNullOrWhiteSpace(typeId) && !await repository.TypeExistsAsync(typeId, ct))
+            return ("The selected type does not exist.", ResponseCodes.INVALID_REFERENCE_PROVIDED);
         if (await repository.SlugExistsAsync(slug, id, ct))
             return ("A product with this slug already exists.", ResponseCodes.DUPLICATE_RECORD);
         return null;
@@ -167,10 +201,13 @@ public class UpdateProductService(IProductRepository repository, IImageProcessor
         return new ProductResponse
         {
             Id = product.Id,
+            IsWishlistItem = false,
             CategoryId = product.CategoryId,
             CategoryName = product.Category.Name,
             BrandId = product.BrandId,
             BrandName = product.Brand?.Name,
+            TypeId = product.TypeId,
+            TypeName = product.ProductType?.Name,
             Name = product.Name,
             Slug = product.Slug,
             Description = product.Description,

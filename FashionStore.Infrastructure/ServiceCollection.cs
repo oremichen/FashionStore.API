@@ -21,6 +21,8 @@ namespace FashionStore.Infrastructure
                 Repository.CategoryRepo.CategoryRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Brands.IBrandRepository,
                 Repository.BrandRepo.BrandRepository>();
+            services.AddScoped<FashionStore.Domain.Abstractions.Types.ITypeRepository,
+                Repository.TypeRepo.TypeRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.MainCarousels.IMainCarouselRepository,
                 Repository.MainCarouselRepo.MainCarouselRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Products.IProductRepository,
@@ -39,6 +41,10 @@ namespace FashionStore.Infrastructure
                 Repository.UserRepo.UserRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Orders.IOrderRepository,
                 Repository.OrderRepo.OrderRepository>();
+            services.AddScoped<FashionStore.Domain.Abstractions.Carts.ICartRepository,
+                Repository.CartRepo.CartRepository>();
+            services.AddScoped<FashionStore.Domain.Abstractions.Wishlists.IWishlistRepository,
+                Repository.WishlistRepo.WishlistRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Delivery.IDeliveryRepository,
                 Repository.DeliveryRepo.DeliveryRepository>();
             services.AddScoped<FashionStore.Domain.Abstractions.Auth.IAuthSessionRepository,

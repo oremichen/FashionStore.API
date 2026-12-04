@@ -13,6 +13,7 @@ namespace FashionStore.Infrastructure.Data
         public DbSet<QueueEmailNotification> QueueEmailNotifications { get; set; }
         public DbSet<Category> Categories { get; set; }
         public DbSet<Brand> Brands { get; set; }
+        public DbSet<FashionStore.Domain.Entities.Type> Types { get; set; }
         public DbSet<MainCarousel> MainCarousels { get; set; }
         public DbSet<PromotionBanner> PromotionBanners { get; set; }
         public DbSet<PromotionVideo> PromotionVideos { get; set; }
@@ -32,6 +33,11 @@ namespace FashionStore.Infrastructure.Data
         public DbSet<ProductColor> ProductColors { get; set; }
         public DbSet<Order> Orders { get; set; }
         public DbSet<OrderItem> OrderItems { get; set; }
+        public DbSet<Transaction> Transactions { get; set; }
+        public DbSet<Cart> Carts { get; set; }
+        public DbSet<CartItem> CartItems { get; set; }
+        public DbSet<Wishlist> Wishlists { get; set; }
+        public DbSet<WishlistItem> WishlistItems { get; set; }
         public DbSet<InventoryReservation> InventoryReservations { get; set; }
         public DbSet<UserSession> UserSessions { get; set; }
         public DbSet<DeliveryZone> DeliveryZones { get; set; }

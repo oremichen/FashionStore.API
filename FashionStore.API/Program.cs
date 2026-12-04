@@ -20,8 +20,32 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Serilog.Events;
 using Microsoft.AspNetCore.Authorization;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Serilog.Sinks.OpenTelemetry;
 
 var builder = WebApplication.CreateBuilder(args);
+const string telemetryServiceName = "fashion-store-api";
+var betterStackEndpoint = builder.Configuration["BetterStack:Endpoint"];
+var betterStackSourceToken = builder.Configuration["BetterStack:SourceToken"];
+
+if (string.IsNullOrWhiteSpace(betterStackEndpoint))
+{
+    throw new InvalidOperationException("BetterStack:Endpoint must be configured with the Better Stack OTLP ingesting host.");
+}
+
+if (string.IsNullOrWhiteSpace(betterStackSourceToken))
+{
+    throw new InvalidOperationException("BetterStack:SourceToken must be configured for OpenTelemetry export.");
+}
+
+var betterStackBaseEndpoint = new Uri(betterStackEndpoint.TrimEnd('/') + "/");
+var logsOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/logs");
+var metricsOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/metrics");
+var tracesOtlpEndpoint = new Uri(betterStackBaseEndpoint, "v1/traces");
+var otlpHeaders = $"Authorization=Bearer {betterStackSourceToken}";
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
 var vercelEnvironment = Environment.GetEnvironmentVariable("VERCEL");
@@ -51,16 +75,49 @@ builder.Host.UseSerilog((context, services, configuration) =>
         configuration.ReadFrom.Configuration(context.Configuration);
     }
 
-    var betterStackSourceToken = context.Configuration["BetterStack:SourceToken"];
-    var betterStackEndpoint = context.Configuration["BetterStack:Endpoint"];
-    if (!string.IsNullOrWhiteSpace(betterStackSourceToken) &&
-        !string.IsNullOrWhiteSpace(betterStackEndpoint))
+    configuration.WriteTo.OpenTelemetry(options =>
     {
-        configuration.WriteTo.BetterStack(
-            sourceToken: betterStackSourceToken,
-            betterStackEndpoint: betterStackEndpoint);
-    }
+        options.Endpoint = logsOtlpEndpoint.ToString();
+        options.Protocol = OtlpProtocol.HttpProtobuf;
+        options.Headers = new Dictionary<string, string>
+        {
+            ["Authorization"] = $"Bearer {betterStackSourceToken}"
+        };
+        options.OnBeginSuppressInstrumentation = OpenTelemetry.SuppressInstrumentationScope.Begin;
+        options.ResourceAttributes = new Dictionary<string, object>
+        {
+            ["service.name"] = telemetryServiceName,
+            ["service.namespace"] = "fashion-store",
+            ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
+        };
+    });
 });
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource
+        .AddService(
+            serviceName: telemetryServiceName,
+            serviceVersion: typeof(Program).Assembly.GetName().Version?.ToString()))
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddEntityFrameworkCoreInstrumentation()
+        .AddOtlpExporter(options =>
+        {
+            options.Endpoint = tracesOtlpEndpoint;
+            options.Protocol = OtlpExportProtocol.HttpProtobuf;
+            options.Headers = otlpHeaders;
+        }))
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddOtlpExporter(options =>
+        {
+            options.Endpoint = metricsOtlpEndpoint;
+            options.Protocol = OtlpExportProtocol.HttpProtobuf;
+            options.Headers = otlpHeaders;
+        }));
 
 builder.Services
     .AddControllers(options => options.Filters.Add<ActionLoggingFilter>())
@@ -129,8 +186,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(RateLimitPolicies.Submissions, context => FixedWindow(context, RateLimitPolicies.Submissions, 8));
     options.AddPolicy(RateLimitPolicies.ProductListing, context => FixedWindow(context, RateLimitPolicies.ProductListing, 100));
     options.AddPolicy(RateLimitPolicies.Cart, context => FixedWindow(context, RateLimitPolicies.Cart, 45));
+    options.AddPolicy(RateLimitPolicies.Wishlist, context => FixedWindow(context, RateLimitPolicies.Wishlist, 45));
     options.AddPolicy(RateLimitPolicies.Checkout, context => FixedWindow(context, RateLimitPolicies.Checkout, 8));
-    options.AddPolicy(RateLimitPolicies.AdminUpload, context => FixedWindow(context, RateLimitPolicies.AdminUpload, 8));
+    options.AddPolicy(RateLimitPolicies.AdminUpload, context => FixedWindow(context, RateLimitPolicies.AdminUpload, 15));
 
     // Webhooks get an isolated, higher-throughput policy. Signature validation and
     // idempotency must remain the primary protections when a webhook is introduced.
@@ -205,7 +263,7 @@ builder.Services.AddSwaggerGen(options =>
 #endregion
 
 #region Identity & EF Core
-builder.Services.AddDbContext<FashionStoreDbContext>(options =>
+builder.Services.AddDbContextFactory<FashionStoreDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"),
         options => options.EnableRetryOnFailure(
             maxRetryCount: 3,
@@ -247,6 +305,7 @@ builder.Services.AddAuthentication(options =>
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
+        ClockSkew = TimeSpan.Zero,
         ValidIssuer = builder.Configuration["JwtSettings:Issuer"],
         ValidAudience = builder.Configuration["JwtSettings:Audience"],
         IssuerSigningKey = new SymmetricSecurityKey(
@@ -255,6 +314,18 @@ builder.Services.AddAuthentication(options =>
 
     options.Events = new JwtBearerEvents
     {
+        OnMessageReceived = context =>
+        {
+            var request = context.HttpContext.Request;
+            if (HttpMethods.IsPost(request.Method) &&
+                string.Equals(request.Path.Value, "/api/auth/refresh", StringComparison.OrdinalIgnoreCase))
+            {
+                // Refresh validates the expired bearer token explicitly with the refresh token session.
+                context.NoResult();
+            }
+
+            return Task.CompletedTask;
+        },
         OnTokenValidated = async context =>
         {
             var userManager = context.HttpContext.RequestServices
@@ -526,6 +597,11 @@ app.Lifetime.ApplicationStopped.Register(Log.CloseAndFlush);
 app.UseSerilogRequestLogging();
 
 var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
+var redisCacheOptions = app.Services.GetRequiredService<RedisCacheOptions>();
+if (redisCacheOptions.BypassRedis)
+{
+    startupLogger.LogInformation("Redis is bypassed. In-process fallbacks are active for local development.");
+}
 if (isVercel)
 {
     startupLogger.LogInformation("Skipping database migration and seed initialization on Vercel.");
@@ -561,7 +637,10 @@ app.UseCors(corsPolicyName);
 app.UseAuthentication();                   
 app.UseAuthorization();                    
 app.UseRateLimiter();
-app.UseMiddleware<RedisResponseCacheMiddleware>();
+if (!redisCacheOptions.BypassRedis)
+{
+    app.UseMiddleware<RedisResponseCacheMiddleware>();
+}
 app.MapControllers();
 app.MapGet("/", () => Results.Ok(new
 {

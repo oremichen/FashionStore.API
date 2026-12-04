@@ -31,9 +31,20 @@ public sealed class OrderRepository : IOrderRepository
             _transaction = transaction;
         }
 
-        public Task CommitAsync(CancellationToken cancellationToken) => _transaction.CommitAsync(cancellationToken);
-        public Task RollbackAsync(CancellationToken cancellationToken) => _transaction.RollbackAsync(cancellationToken);
-        public ValueTask DisposeAsync() => _transaction.DisposeAsync();
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            return _transaction.CommitAsync(cancellationToken);
+        }
+
+        public Task RollbackAsync(CancellationToken cancellationToken)
+        {
+            return _transaction.RollbackAsync(cancellationToken);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            return _transaction.DisposeAsync();
+        }
     }
 
     public Task<bool> AddressBelongsToUserAsync(string addressId, string userId, CancellationToken cancellationToken)
@@ -90,23 +101,17 @@ public sealed class OrderRepository : IOrderRepository
 
     public Task CreateWithInventoryReservationsAsync(Order order, DateTimeOffset expiresAt, CancellationToken cancellationToken)
     {
-        var reservationJson = JsonSerializer.Serialize(order.Items
-            .GroupBy(item => item.ProductId)
-            .Select(group => new { productId = group.Key, quantity = group.Sum(item => item.Quantity) }));
+        if (_dbContext.Database.CurrentTransaction is not null)
+        {
+            return CreateWithInventoryReservationsInCurrentTransactionAsync(order, expiresAt, cancellationToken);
+        }
 
         return _dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
             try
             {
-                _dbContext.Orders.Add(order);
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                await _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
-                    SELECT reserve_order_inventory(
-                        {order.Id},
-                        CAST({reservationJson} AS jsonb),
-                        {expiresAt});
-                    """, cancellationToken);
+                await CreateWithInventoryReservationsInCurrentTransactionAsync(order, expiresAt, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
             catch
@@ -116,6 +121,22 @@ public sealed class OrderRepository : IOrderRepository
                 throw;
             }
         });
+    }
+
+    private async Task CreateWithInventoryReservationsInCurrentTransactionAsync(Order order, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        var reservationJson = JsonSerializer.Serialize(order.Items
+            .GroupBy(item => item.ProductId)
+            .Select(group => new { productId = group.Key, quantity = group.Sum(item => item.Quantity) }));
+
+        _dbContext.Orders.Add(order);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT reserve_order_inventory(
+                {order.Id},
+                CAST({reservationJson} AS jsonb),
+                {expiresAt});
+            """, cancellationToken);
     }
 
     public async Task<bool> ReleaseInventoryReservationAsync(string reservationId, string status, CancellationToken cancellationToken)
@@ -159,6 +180,23 @@ public sealed class OrderRepository : IOrderRepository
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return result is bool boolResult && boolResult;
+    }
+
+    public async Task<bool> TryRecordSuccessfulPaymentAsync(Transaction transaction, CancellationToken cancellationToken)
+    {
+        var affectedRows = await _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Transactions" (
+                "Id", "OrderId", "UserId", "Reference", "TransactionType", "Status", "Provider",
+                "ProviderTransactionId", "Amount", "Currency", "Channel", "GatewayResponseCode",
+                "GatewayResponseMessage", "GatewayResponse", "FailureReason", "ProcessedAt", "CreatedAt", "UpdatedAt")
+            VALUES (
+                {transaction.Id}, {transaction.OrderId}, {transaction.UserId}, {transaction.Reference}, {transaction.TransactionType}, {transaction.Status}, {transaction.Provider},
+                {transaction.ProviderTransactionId}, {transaction.Amount}, {transaction.Currency}, {transaction.Channel}, {transaction.GatewayResponseCode},
+                {transaction.GatewayResponseMessage}, {transaction.GatewayResponse}, {transaction.FailureReason}, {transaction.ProcessedAt}, {transaction.CreatedAt}, {transaction.UpdatedAt})
+            ON CONFLICT ("OrderId", "TransactionType") DO NOTHING;
+            """, cancellationToken);
+
+        return affectedRows == 1;
     }
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
