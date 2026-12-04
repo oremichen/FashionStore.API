@@ -1,6 +1,7 @@
 using FashionStore.API.Features.Delivery.CreateRate;
 using FashionStore.API.Features.Delivery.DeleteRate;
 using FashionStore.API.Features.Delivery.GetDeliveryMethods;
+using FashionStore.API.Features.Delivery.GetPickupMethod;
 using FashionStore.API.Features.Delivery.GetRates;
 using FashionStore.API.Features.Delivery.GetMethods;
 using FashionStore.API.Features.Delivery.GetZones;
@@ -12,6 +13,7 @@ namespace FashionStore.API.Features.Delivery;
 [ApiController, Route("api/delivery")]
 public sealed class DeliveryController(
     IGetDeliveryMethodsService getDeliveryMethodsService,
+    IGetPickupMethodService getPickupMethodService,
     IGetRatesService getRatesService,
     ICreateRateService createRateService,
     IUpdateRateService updateRateService,
@@ -21,12 +23,22 @@ public sealed class DeliveryController(
 {
     [HttpGet("methods")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(ResponseResult<IReadOnlyList<DeliveryMethodResponse>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseResult<IReadOnlyList<DeliveryRateMethodResponse>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseResult), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ResponseResult), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetDeliveryMethods([FromQuery] GetDeliveryMethodsRequest request, CancellationToken cancellationToken)
     {
         return ProcessResponse(await getDeliveryMethodsService.ExecuteAsync(request, cancellationToken));
+    }
+
+    [HttpGet("pickup-method")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(ResponseResult<DeliveryMethodResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseResult), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ResponseResult), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetPickupMethod(CancellationToken cancellationToken)
+    {
+        return ProcessResponse(await getPickupMethodService.ExecuteAsync(cancellationToken));
     }
 
     [Authorize(Roles = $"{RoleConstants.SuperAdmin}")]

@@ -5,6 +5,8 @@ namespace FashionStore.Infrastructure.Repository.DeliveryRepo;
 
 public sealed class DeliveryRepository(FashionStoreDbContext dbContext) : IDeliveryRepository
 {
+    private const string PickupMethodNameFragment = "pickup";
+
     public async Task<IReadOnlyList<DeliveryRate>> GetRatesAsync(bool activeOnly, CancellationToken cancellationToken)
     {
         var query = dbContext.DeliveryRates.Include(rate => rate.Zone).Include(rate => rate.Method).AsNoTracking();
@@ -24,6 +26,15 @@ public sealed class DeliveryRepository(FashionStoreDbContext dbContext) : IDeliv
         return await (from method in dbContext.DeliveryMethods.AsNoTracking()
                       orderby method.Name
                       select method).ToListAsync(cancellationToken);
+    }
+
+    public Task<DeliveryMethod?> GetActivePickupMethodAsync(CancellationToken cancellationToken)
+    {
+        return dbContext.DeliveryMethods
+            .AsNoTracking()
+            .Where(method => method.IsActive && method.Name.ToLower().Contains(PickupMethodNameFragment))
+            .OrderBy(method => method.Name)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<DeliveryRate>> GetActiveRatesForStateAsync(string state, CancellationToken cancellationToken)
